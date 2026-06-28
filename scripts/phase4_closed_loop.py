@@ -223,19 +223,22 @@ rng        = np.random.default_rng(RNG_SEED)
 state_true = np.array([0., 0., 0., 0., params.mass_initial])
 ekf = EKF(
     params=params, sp=sp, dt=dt,
-    initial_state=state_true.copy(),
-    initial_P=np.diag([0.1, 0.1, 0.5, 0.5, 1e-4]),
+    # 6-element initial state: physics state + wind_x = 0 (no prior knowledge)
+    initial_state=np.array([0., 0., 0., 0., params.mass_initial, 0.]),
+    # 6×6 initial covariance; P[5,5] = 25 → 5 m/s 1-sigma wind uncertainty
+    initial_P=np.diag([0.1, 0.1, 0.5, 0.5, 1e-4, 25.0]),
 )
 
 # Storage (pre-allocate for the length of the reference; trim at landing)
 n_alloc = N_ref + 1
-t_C   = np.zeros(n_alloc)
-x_C   = np.zeros(n_alloc)
-z_C   = np.zeros(n_alloc)
-vx_C  = np.zeros(n_alloc)
-vz_C  = np.zeros(n_alloc)
-u_C   = np.zeros((N_ref, 2))   # applied controls, for plotting
-x_est_C = np.zeros(n_alloc)    # EKF x estimate (for comparison)
+t_C        = np.zeros(n_alloc)
+x_C        = np.zeros(n_alloc)
+z_C        = np.zeros(n_alloc)
+vx_C       = np.zeros(n_alloc)
+vz_C       = np.zeros(n_alloc)
+u_C        = np.zeros((N_ref, 2))   # applied controls, for plotting
+x_est_C    = np.zeros(n_alloc)      # EKF x estimate (for comparison)
+wind_est_C = np.zeros(n_alloc)      # EKF wind_x estimate (shows convergence)
 
 # Initial state
 x_C[0] = state_true[0];  z_C[0]  = state_true[1]
@@ -246,10 +249,10 @@ landing_step_C = N_ref   # default; updated when the rocket hits z = 0
 for i in range(N_ref):
 
     # ── Compute LQR control from CURRENT EKF estimate ────────────────────────
-    # This is the key difference from Phase 3: instead of using the pre-computed
-    # optimal control blindly, we CORRECT it based on how far the estimate
-    # deviates from the reference.
-    u = controller.compute_control(i, ekf.state)
+    # Pass only the 5-element physics state to the controller; the LQR gain
+    # matrices are 2×5 (built against [x,z,vx,vz,mass] references).
+    # The wind estimate lives in ekf.state[5] but is not part of the LQR cost.
+    u = controller.compute_control(i, ekf.state[:5])
     u_C[i] = u
 
     # ── EKF predict with the control we're about to apply ────────────────────
@@ -273,12 +276,13 @@ for i in range(N_ref):
     ekf.update_accel(meas['accel'], u)
 
     # ── Record ────────────────────────────────────────────────────────────────
-    t_C[i+1]     = t_C[i] + dt
-    x_C[i+1]     = state_true[0]
-    z_C[i+1]     = state_true[1]
-    vx_C[i+1]    = state_true[2]
-    vz_C[i+1]    = state_true[3]
-    x_est_C[i+1] = ekf.state[0]
+    t_C[i+1]        = t_C[i] + dt
+    x_C[i+1]        = state_true[0]
+    z_C[i+1]        = state_true[1]
+    vx_C[i+1]       = state_true[2]
+    vz_C[i+1]       = state_true[3]
+    x_est_C[i+1]    = ekf.state[0]
+    wind_est_C[i+1] = ekf.state[5]
 
     if i > 10 and state_true[1] <= 0.0:
         landing_step_C = i + 1
@@ -307,6 +311,11 @@ print(f"  B. Optimal open-loop        : x = {traj_B['x'][-1]:6.1f} m  "
       f"(miss = {miss_B:+6.1f} m)")
 print(f"  C. Full closed-loop (EKF+LQR): x = {x_C[landing_step_C]:6.1f} m  "
       f"(miss = {miss_C:+5.1f} m)")
+print()
+# Wind convergence diagnostic: how well did the EKF learn the crosswind?
+wind_final = wind_est_C[landing_step_C]
+print(f"  EKF wind estimate at landing:  {wind_final:.2f} m/s  "
+      f"(true = {WIND_X:.1f} m/s,  error = {wind_final - WIND_X:+.2f} m/s)")
 print()
 if abs(miss_C) < abs(miss_B):
     improvement = abs(miss_B) - abs(miss_C)
@@ -427,23 +436,18 @@ ax_d.set_title('D.  Altitude vs time')
 ax_d.legend(fontsize=8)
 ax_d.grid(True, alpha=0.3)
 
-# ── Panel E: Applied gimbal angle vs time (closed-loop only) ─────────────────
+# ── Panel E: Wind estimate convergence ───────────────────────────────────────
 ax_e = fig.add_subplot(gs[1, 2])
 
-t_u = t_C[sl_C][:-1]                        # one fewer entry than states
-u_gimbal_deg  = np.degrees(u_C[:landing_step_C, 1])    # closed-loop gimbal
-u_ref_gimbal  = np.degrees(ref_controls[:, 1])          # reference gimbal
+ax_e.plot(t_C[sl_C], wind_est_C[sl_C], '-', color=colors['C'], lw=2.0,
+          label='EKF wind estimate')
+ax_e.axhline(WIND_X, color='k', ls='--', lw=1.5, label=f'True wind ({WIND_X} m/s)')
+ax_e.axhline(0, color='gray', lw=0.6, ls=':')
 
-ax_e.plot(ref_traj['t'][:-1], u_ref_gimbal, '--',
-          color=colors['ref'], lw=1.5, label='Reference gimbal')
-ax_e.plot(t_u, u_gimbal_deg, '-',
-          color=colors['C'],   lw=2.0, label='Closed-loop gimbal')
-
-ax_e.axhline(0, color='k', lw=0.6, ls=':')
 ax_e.set_xlabel('Time (s)')
-ax_e.set_ylabel('Gimbal angle  (°)')
-ax_e.set_title('E.  LQR gimbal correction vs time\n'
-               '(deviation from reference = correction applied)')
+ax_e.set_ylabel('wind_x  (m/s)')
+ax_e.set_title('E.  EKF wind estimate vs time\n'
+               '(shows how fast the filter learns the crosswind)')
 ax_e.legend(fontsize=8)
 ax_e.grid(True, alpha=0.3)
 
