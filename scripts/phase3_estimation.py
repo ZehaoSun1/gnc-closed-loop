@@ -95,9 +95,12 @@ ekf = EKF(
     params=params,
     sp=sp,
     dt=dt,
-    initial_state=np.array([0., 0., 0., 0., params.mass_initial]),
-    initial_P=np.diag([0.1, 0.1, 0.5, 0.5, 1e-4]),
+    # The EKF now carries wind as a 6th state (Phase 4 fix). Phase 3 shows the
+    # filter BEFORE that fix, so the wind state is frozen at zero here.
+    initial_state=np.array([0., 0., 0., 0., params.mass_initial, 0.]),
+    initial_P=np.diag([0.1, 0.1, 0.5, 0.5, 1e-4, 0.0]),
 )
+ekf.Q[5, 5] = 0.0
 
 # Record initial state
 true_x[0]  = true_state[0];  true_z[0]  = true_state[1]

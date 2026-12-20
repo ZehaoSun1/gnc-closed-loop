@@ -25,8 +25,8 @@ def sp():
 
 def _make_ekf(params, sp, dt=0.05) -> EKF:
     """Build a fresh EKF at the launch pad with modest initial uncertainty."""
-    initial_state = np.array([0.0, 0.0, 0.0, 0.0, params.mass_initial])
-    initial_P     = np.diag([0.1, 0.1, 0.1, 0.1, 1e-4])
+    initial_state = np.array([0.0, 0.0, 0.0, 0.0, params.mass_initial, 0.0])   # 6th state: wind_x
+    initial_P     = np.diag([0.1, 0.1, 0.1, 0.1, 1e-4, 1.0])
     return EKF(params, sp, dt, initial_state, initial_P)
 
 
@@ -221,10 +221,10 @@ def test_ekf_tracks_true_state_with_zero_noise(params):
                                  accel_std=0.001)
     dt  = 0.05
     ekf = EKF(params, sp_noiseless, dt,
-              np.array([0., 0., 0., 0., params.mass_initial]),
-              np.diag([0.001]*4 + [1e-6]))
+              np.array([0., 0., 0., 0., params.mass_initial, 0.]),
+              np.diag([0.001]*4 + [1e-6, 1e-6]))
     # Make Q very small so the filter trusts dynamics
-    ekf.Q = np.diag([1e-10]*5)
+    ekf.Q = np.diag([1e-10]*6)
 
     rng   = np.random.default_rng(99)
     state = np.array([0., 0., 0., 0., params.mass_initial])
@@ -261,8 +261,8 @@ def test_ekf_estimate_bounded_by_sensor_noise(params, sp):
     ctrl = make_open_loop_controls(params, dt=dt, t_total=60.0)
 
     ekf   = EKF(params, sp, dt,
-                np.array([0., 0., 0., 0., params.mass_initial]),
-                np.diag([1.0, 1.0, 1.0, 1.0, 1e-4]))
+                np.array([0., 0., 0., 0., params.mass_initial, 0.]),
+                np.diag([1.0, 1.0, 1.0, 1.0, 1e-4, 1.0]))
     state = np.array([0., 0., 0., 0., params.mass_initial])
 
     for step, c in enumerate(ctrl):

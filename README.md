@@ -53,7 +53,7 @@ noisy sensor measurements update the EKF for the next step.
 | Scenario | Miss distance |
 |---|---|
 | Open-loop (constant gimbal) | +37 m |
-| Optimal open-loop (Phase 2 plan, no feedback) | +34 m |
+| Optimal open-loop (Phase 2 plan, no feedback) | +71 m |
 | **Full closed-loop (EKF + LQR)** | **+23 m** |
 | Oracle: LQR with true state (upper bound) | −0.3 m |
 
@@ -61,15 +61,15 @@ noisy sensor measurements update the EKF for the next step.
 
 | Metric | Optimal open-loop | Closed-loop | Improvement |
 |---|---|---|---|
-| Mean \|miss\| | 24.3 m | **18.7 m** | −23% |
-| Median \|miss\| | 21.3 m | **15.4 m** | −28% |
-| 90th percentile | 45.5 m | **37.7 m** | −17% |
-| Within 25 m | 58% | **72%** | +14 pp |
-| Within 50 m | 91% | **96%** | +5 pp |
+| Mean \|miss\| | 47.5 m | **36.0 m** | −24% |
+| Median \|miss\| | 40.1 m | **32.3 m** | −19% |
+| 90th percentile | 88.4 m | **71.2 m** | −19% |
+| Within 25 m | 28% | **42%** | +13 pp |
+| Within 50 m | 60% | **76%** | +16 pp |
 
 **Wind sensitivity (Phase 6):**
-- Consistent **21–29% improvement** over open-loop for all winds 2–20 m/s
-- **Zero-wind deadband**: at 0 m/s wind, closed-loop hurts (6.9 m vs 0.4 m) — see below
+- Consistent **24–29% improvement** over open-loop for all winds 2–20 m/s
+- **Zero-wind deadband**: at 0 m/s wind, closed-loop hurts (9.1 m vs 0.9 m) — see below
 - No saturation cliff found up to 20 m/s
 
 ---
@@ -118,9 +118,9 @@ J = w_fuel · (mass_initial − mass_final) / mass_prop
 - `|gimbal| ≤ 15°` (structural limit)
 - `peak_accel ≤ 10 g` (structural G-limit)
 
-**Result (no wind):** Lands at x = 199.6 m using 178 g of propellant.
+**Result (no wind):** Lands at x = 199.1 m using 240 g of propellant.
 This plan is optimal under calm conditions but degrades when flown in wind — it
-misses by +34 m under 5 m/s crosswind with no feedback. That gap is what the
+misses by +71 m under 5 m/s crosswind with no feedback. That gap is what the
 controller in Phase 4 must close.
 
 ---
@@ -204,7 +204,7 @@ The first four LQR tuning attempts all made landing **worse** than open-loop:
 | 2 (manual tuning) | various | +56 m |
 | 3 (x-only Q, large R) | Q[0,0]=0.04 | +60 m |
 | 4 (wind-compensated reference) | same | +66 m |
-| **Open-loop baseline** | — | **+34 m** |
+| **Open-loop baseline (at the time of this log)** | — | **+34 m** |
 
 **Root cause diagnosis:** Step-level diagnostics revealed the EKF was producing
 a systematically biased velocity estimate. The cause: the EKF's accelerometer
@@ -261,7 +261,7 @@ of flight), the Kalman gain drives state[5] toward the true wind.
 reflecting complete ignorance of the wind at launch.
 
 **Result:** EKF converged to 5.29 m/s estimate (true: 5.0 m/s, error: +0.29 m/s).
-Miss distance: **22.7 m** vs 34.1 m open-loop — 11.5 m improvement.
+Miss distance: **22.7 m** vs 70.8 m for the optimal plan flown open-loop (37.4 m for the simple constant-gimbal plan).
 
 The remaining 22.7 m gap (vs. 0.3 m oracle) reflects the convergence latency:
 for the first ~5 seconds of the 7-second burn, the EKF's wind estimate is still
@@ -287,13 +287,13 @@ improvement is structural.
 
 | Metric | A. Simple OL | B. Optimal OL | C. Closed-loop |
 |---|---|---|---|
-| Mean \|miss\| | 86.5 m | 24.3 m | **18.7 m** |
-| Std of miss | 81.3 m | 30.3 m | **23.2 m** |
-| Median \|miss\| | 78.5 m | 21.3 m | **15.4 m** |
-| 90th pct \|miss\| | 167.7 m | 45.5 m | **37.7 m** |
-| Within 10 m | 7% | 23% | **30%** |
-| Within 25 m | 17% | 58% | **72%** |
-| Within 50 m | 33% | 91% | **96%** |
+| Mean \|miss\| | 86.5 m | 47.5 m | **36.0 m** |
+| Std of miss | 81.3 m | 59.1 m | **44.6 m** |
+| Median \|miss\| | 78.5 m | 40.1 m | **32.3 m** |
+| 90th pct \|miss\| | 167.7 m | 88.4 m | **71.2 m** |
+| Within 10 m | 7% | 14% | **15%** |
+| Within 25 m | 17% | 28% | **42%** |
+| Within 50 m | 33% | 60% | **76%** |
 
 The 86.5 m mean miss for the simple open-loop (Scenario A) reflects how badly a
 constant-gimbal plan performs when the wind sign is unknown — a −5.6 m/s leftward
@@ -310,29 +310,29 @@ level, nominal thrust. Only Scenarios B and C compared.
 
 | Wind | B mean \|miss\| | C mean \|miss\| | Ratio C/B |
 |---|---|---|---|
-| 0 m/s | 0.4 m | 6.9 m | 16.9 — **C loses** |
-| 2 m/s | 13.6 m | 11.3 m | 0.83 |
-| 4 m/s | 27.4 m | 19.4 m | 0.71 |
-| 8 m/s | 54.6 m | 40.4 m | 0.74 |
-| 14 m/s | 94.4 m | 74.8 m | 0.79 |
-| 20 m/s | 135.4 m | 102.7 m | 0.76 |
+| 0 m/s | 0.9 m | 9.1 m | 10.3 — **C loses** |
+| 2 m/s | 27.8 m | 21.0 m | 0.76 |
+| 4 m/s | 56.5 m | 40.2 m | 0.71 |
+| 8 m/s | 113.7 m | 82.2 m | 0.72 |
+| 14 m/s | 199.8 m | 148.8 m | 0.74 |
+| 20 m/s | 286.0 m | 201.8 m | 0.71 |
 
 **The zero-wind deadband (0 m/s):** When there is no wind, the no-wind optimal
-plan is already perfect — open-loop lands within 0.4 m. The closed-loop controller
+plan is already perfect — open-loop lands within 0.9 m on average. The closed-loop controller
 still applies corrections because the EKF interprets accelerometer noise as a small
-wind signal and the LQR acts on it, introducing ~7 m of unnecessary scatter.
+wind signal and the LQR acts on it, introducing ~9 m of unnecessary scatter.
 
 This is a fundamental property of feedback controllers: in a zero-disturbance
 environment, a controller with no deadband can only degrade performance by reacting
 to noise. Real autopilots address this with explicit deadbands or minimum-wind
 thresholds before engaging corrections.
 
-**No saturation cliff found up to 20 m/s.** The ratio C/B stays flat at 0.71–0.83
+**No saturation cliff found up to 20 m/s.** The ratio C/B stays flat at 0.71–0.76
 across the entire 2–20 m/s range. Two reasons:
 1. The EKF converges *faster* at higher winds (residuals are larger, SNR improves
    with wind magnitude), so state estimates are more accurate at 20 m/s than at 2 m/s.
-2. The conservative LQR gains (R[gimbal] = 13 000) keep gimbal corrections sub-degree
-   even at large wind errors, preventing saturation.
+2. The conservative LQR gains (R[gimbal] = 13 000) keep gimbal corrections modest;
+   the sweep found no saturation up to 20 m/s.
 
 **Operational envelope:** The closed-loop system provides consistent benefit for
 winds ≥ ~2 m/s. Below that threshold it is counterproductive. The upper wind limit,

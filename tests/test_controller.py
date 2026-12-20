@@ -215,15 +215,15 @@ def test_closed_loop_reduces_miss_vs_open_loop(params):
     rng        = np.random.default_rng(rng_seed)
     state_true = np.array([0., 0., 0., 0., params.mass_initial])
     ekf = EKF(params, sp, dt,
-              initial_state=state_true.copy(),
-              initial_P=np.diag([0.1, 0.1, 0.5, 0.5, 1e-4]))
+              initial_state=np.append(state_true, 0.0),          # 6th state: wind_x
+              initial_P=np.diag([0.1, 0.1, 0.5, 0.5, 1e-4, 25.0]))
 
     t_arr = [0.0]
     x_arr = [state_true[0]]
     z_arr = [state_true[1]]
 
     for i in range(N_ref):
-        u = lqr.compute_control(i, ekf.state)
+        u = lqr.compute_control(i, ekf.state[:5])
 
         # EKF predict → advance truth → measure → EKF update
         ekf.predict(u)
