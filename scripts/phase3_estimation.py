@@ -30,7 +30,7 @@ import matplotlib.gridspec as gridspec
 
 from src.dynamics import RocketParams, rk4_step
 from src.simulation import run_simulation
-from src.optimizer import TrajProblem, optimize, make_initial_guess
+from src.optimizer import TrajProblem, load_or_optimize, make_initial_guess
 from src.estimator import EKF, SensorParams, generate_measurements
 
 # ── Parameters ────────────────────────────────────────────────────────────────
@@ -54,7 +54,7 @@ prob = TrajProblem(
     target_x=X_TARGET, w_fuel=0.1, w_miss=1e-3, G_max=10.0,
 )
 u0      = make_initial_guess(prob, initial_gimbal_deg=2.5)
-opt_res = optimize(prob, u0=u0, verbose=False)
+opt_res = load_or_optimize(prob, u0, "nowind")
 
 # Expand to fine timesteps for the simulation loop
 n_per_node      = prob.n_per_node

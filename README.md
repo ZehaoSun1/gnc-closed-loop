@@ -53,7 +53,7 @@ noisy sensor measurements update the EKF for the next step.
 | Scenario | Miss distance |
 |---|---|
 | Open-loop (constant gimbal) | +37 m |
-| Optimal open-loop (Phase 2 plan, no feedback) | +71 m |
+| Optimal open-loop (Phase 2 plan, no feedback) | +31 m |
 | **Full closed-loop (EKF + LQR)** | **+23 m** |
 | Oracle: LQR with true state (upper bound) | −0.3 m |
 
@@ -61,15 +61,33 @@ noisy sensor measurements update the EKF for the next step.
 
 | Metric | Optimal open-loop | Closed-loop | Improvement |
 |---|---|---|---|
-| Mean \|miss\| | 47.5 m | **36.0 m** | −24% |
-| Median \|miss\| | 40.1 m | **32.3 m** | −19% |
-| 90th percentile | 88.4 m | **71.2 m** | −19% |
-| Within 25 m | 28% | **42%** | +13 pp |
-| Within 50 m | 60% | **76%** | +16 pp |
+| Mean \|miss\| | 22.4 m | **17.6 m** | −21% |
+| Median \|miss\| | 19.5 m | **14.8 m** | −24% |
+| 90th percentile | 42.4 m | **35.2 m** | −17% |
+| Within 25 m | 63% | **77%** | +15 pp |
+| Within 50 m | 92% | **97%** | +5 pp |
+
+**These numbers depend on the flight plan** (December 2026 note). Many burns land near
+200 m at almost the same cost, and SLSQP stops at a different one depending on its
+starting guess, the computer and the library version. Earlier versions of this README
+quoted 24.3 → 18.7 m and then 47.5 → 36.0 m from two such plans. The plan is now saved in
+`data/plan_nowind.csv` (the cheapest of six starting guesses), so the numbers repeat. The
+comparison was also run on the other five plans, in `data/alternate_plans/`:
+
+| Plan | No feedback | Wind-blind EKF | Wind-learning EKF | True state |
+|---|---|---|---|---|
+| **saved plan** | 22.4 m | 34.3 m | **17.6 m** | 15.2 m |
+| plan_b | 23.5 m | 36.6 m | **18.3 m** | 15.9 m |
+| plan_c | 25.0 m | 38.8 m | **19.1 m** | 16.7 m |
+| plan_d | 29.0 m | 45.9 m | **22.3 m** | 19.6 m |
+| plan_e | 31.3 m | 49.6 m | **24.1 m** | 21.0 m |
+| plan_f | 33.1 m | 51.0 m | **25.6 m** | 23.0 m |
+
+The order is the same every time, and learning the wind cuts the mean miss by 21–24%.
 
 **Wind sensitivity (Phase 6):**
-- Consistent **24–29% improvement** over open-loop for all winds 2–20 m/s
-- **Zero-wind deadband**: at 0 m/s wind, closed-loop hurts (9.1 m vs 0.9 m) — see below
+- **15–27% improvement** over open-loop for all winds 2–20 m/s
+- **Zero-wind deadband**: at 0 m/s wind, closed-loop hurts (6.2 m vs 0.6 m) — see below
 - No saturation cliff found up to 20 m/s
 
 ---
@@ -86,7 +104,7 @@ Controls: u = [thrust (N), gimbal angle (rad)]
 **Parameters (mid-power model rocket):**
 - Dry mass 1.0 kg, propellant 0.3 kg, T_max = 40 N, Isp = 100 s
 - Drag: Cd = 0.5, A_ref = 0.004 m² (≈ 7 cm diameter)
-- Burn duration ≈ 7 s at full throttle, coast ≈ 22 s to landing
+- Burn duration ≈ 7.4 s of propellant at full throttle; the optimized plan burns for 6.0 s
 
 **Drag is computed against relative air velocity**, not ground velocity:
 ```
@@ -118,9 +136,10 @@ J = w_fuel · (mass_initial − mass_final) / mass_prop
 - `|gimbal| ≤ 15°` (structural limit)
 - `peak_accel ≤ 10 g` (structural G-limit)
 
-**Result (no wind):** Lands at x = 199.1 m using 240 g of propellant.
-This plan is optimal under calm conditions but degrades when flown in wind — it
-misses by +71 m under 5 m/s crosswind with no feedback. That gap is what the
+**Result (no wind):** The saved plan lands at x = 199.4 m using 168 g of propellant.
+It is a local optimum, the cheapest of six starting guesses. It works in calm
+conditions but degrades when flown in wind — it misses by +31 m under a 5 m/s wind
+with no feedback. That gap is what the
 controller in Phase 4 must close.
 
 ---
@@ -196,7 +215,8 @@ vx→gimbal coupling that saturates corrections for any realistic wind error.
 
 ### The Debugging Story
 
-The first four LQR tuning attempts all made landing **worse** than open-loop:
+The first three LQR tunings, and a fourth try with a new reference plan, all landed
+**worse** than open-loop:
 
 | Attempt | Q/R | Miss |
 |---|---|---|
@@ -218,7 +238,8 @@ EKF predicted:  f(vx − 0.0)   (more deceleration than actually occurred)
 The EKF's Kalman gain for vx from this accelerometer residual is negative
 (in the model, higher vx causes more drag, so a positive drag residual implies
 vx is too high). The filter therefore **decreased** its vx estimate by ~0.025 m/s
-per step, accumulating a ~3.5 m/s bias by end-of-burn.
+per step, accumulating a ~3.5 m/s bias by end-of-burn (5.1 m/s in the December rerun,
+`scripts/phase4_three_way.py`).
 
 The time-varying LQR gain ramps up near end-of-burn (correct behavior: these
 are the last steps with gimbal authority). Combined with the 3.5 m/s vx error,
@@ -227,8 +248,10 @@ direction, since the rocket was already going to land right of target. The extra
 rightward velocity persisted through the 22 s coast, producing a +66 m miss.
 
 **Isolating the fault:** Bypassing the EKF and feeding true state directly to
-the LQR landed at **199.7 m (−0.3 m miss)**, proving the LQR algorithm and
-Riccati gains were correct. The EKF was the sole cause of failure.
+the LQR landed at **199.7 m (−0.3 m miss)**. That points at the estimate, not the
+gains. It does not prove the controller is good: this reference was planned with the
+wind already in it, so with the true state there was little left to correct. The
+300-run comparison above, planned without the wind, is the fair test.
 
 ---
 
@@ -254,18 +277,18 @@ The accelerometer Jacobian H gains a new column:
 ∂h_acc / ∂wind_x ≠ 0   (drag depends on relative velocity = vx − wind_x)
 ```
 Random sensor noise averages to zero over many steps; a consistent wind produces
-a consistent same-sign residual every step. After ~20–50 steps (1–2.5 seconds
-of flight), the Kalman gain drives state[5] toward the true wind.
+a consistent same-sign residual every step. Over the burn the Kalman gain moves
+state[5] toward the true wind: 3.9 m/s at burnout and 5.3 m/s at landing for a true 5.0.
 
 **Initial condition:** `wind_x = 0` with P[5,5] = 25 m²/s² (5 m/s 1-sigma prior),
 reflecting complete ignorance of the wind at launch.
 
 **Result:** EKF converged to 5.29 m/s estimate (true: 5.0 m/s, error: +0.29 m/s).
-Miss distance: **22.7 m** vs 70.8 m for the optimal plan flown open-loop (37.4 m for the simple constant-gimbal plan).
+Miss distance: **22.7 m** vs 30.8 m for the optimal plan flown open-loop (37.4 m for the simple constant-gimbal plan).
 
 The remaining 22.7 m gap (vs. 0.3 m oracle) reflects the convergence latency:
-for the first ~5 seconds of the 7-second burn, the EKF's wind estimate is still
-imprecise, and early corrections are slightly wrong. Higher-rate or less-noisy
+at the end of the 6-second burn the EKF's wind estimate is still only 3.9 m/s,
+so the corrections made while the motor is running are partly wrong. Higher-rate or less-noisy
 accelerometers, or a wind prior from a ground anemometer, would close this gap.
 
 ---
@@ -287,13 +310,13 @@ improvement is structural.
 
 | Metric | A. Simple OL | B. Optimal OL | C. Closed-loop |
 |---|---|---|---|
-| Mean \|miss\| | 86.5 m | 47.5 m | **36.0 m** |
-| Std of miss | 81.3 m | 59.1 m | **44.6 m** |
-| Median \|miss\| | 78.5 m | 40.1 m | **32.3 m** |
-| 90th pct \|miss\| | 167.7 m | 88.4 m | **71.2 m** |
-| Within 10 m | 7% | 14% | **15%** |
-| Within 25 m | 17% | 28% | **42%** |
-| Within 50 m | 33% | 60% | **76%** |
+| Mean \|miss\| | 86.5 m | 22.4 m | **17.6 m** |
+| Std of miss | 81.3 m | 28.0 m | **21.7 m** |
+| Median \|miss\| | 78.5 m | 19.5 m | **14.8 m** |
+| 90th pct \|miss\| | 167.7 m | 42.4 m | **35.2 m** |
+| Within 10 m | 7% | 26% | **31%** |
+| Within 25 m | 17% | 63% | **77%** |
+| Within 50 m | 33% | 92% | **97%** |
 
 The 86.5 m mean miss for the simple open-loop (Scenario A) reflects how badly a
 constant-gimbal plan performs when the wind sign is unknown — a −5.6 m/s leftward
@@ -310,24 +333,24 @@ level, nominal thrust. Only Scenarios B and C compared.
 
 | Wind | B mean \|miss\| | C mean \|miss\| | Ratio C/B |
 |---|---|---|---|
-| 0 m/s | 0.9 m | 9.1 m | 10.3 — **C loses** |
-| 2 m/s | 27.8 m | 21.0 m | 0.76 |
-| 4 m/s | 56.5 m | 40.2 m | 0.71 |
-| 8 m/s | 113.7 m | 82.2 m | 0.72 |
-| 14 m/s | 199.8 m | 148.8 m | 0.74 |
-| 20 m/s | 286.0 m | 201.8 m | 0.71 |
+| 0 m/s | 0.6 m | 6.2 m | 11.1 — **C loses** |
+| 2 m/s | 12.2 m | 10.3 m | 0.85 |
+| 4 m/s | 24.7 m | 17.9 m | 0.73 |
+| 8 m/s | 49.5 m | 37.3 m | 0.75 |
+| 14 m/s | 85.7 m | 68.0 m | 0.79 |
+| 20 m/s | 122.3 m | 89.6 m | 0.73 |
 
 **The zero-wind deadband (0 m/s):** When there is no wind, the no-wind optimal
-plan is already perfect — open-loop lands within 0.9 m on average. The closed-loop controller
+plan is already perfect — open-loop lands within 0.6 m on average. The closed-loop controller
 still applies corrections because the EKF interprets accelerometer noise as a small
-wind signal and the LQR acts on it, introducing ~9 m of unnecessary scatter.
+wind signal and the LQR acts on it, introducing ~6 m of unnecessary scatter.
 
 This is a fundamental property of feedback controllers: in a zero-disturbance
 environment, a controller with no deadband can only degrade performance by reacting
 to noise. Real autopilots address this with explicit deadbands or minimum-wind
 thresholds before engaging corrections.
 
-**No saturation cliff found up to 20 m/s.** The ratio C/B stays flat at 0.71–0.76
+**No saturation cliff found up to 20 m/s.** The ratio C/B stays roughly flat at 0.73–0.85
 across the entire 2–20 m/s range. Two reasons:
 1. The EKF converges *faster* at higher winds (residuals are larger, SNR improves
    with wind magnitude), so state estimates are more accurate at 20 m/s than at 2 m/s.
@@ -488,8 +511,8 @@ This non-zero entry in H is what makes wind_x identifiable from the acceleromete
 - **Constant wind model.** Wind is assumed constant in time and space. Gusts,
   wind shear, or turbulence would require a more sophisticated wind model or a
   larger wind process-noise covariance.
-- **EKF convergence latency.** The wind estimate converges in ~5 seconds, most of
-  the 7-second burn window. A wind anemometer on the launch pad providing a prior
+- **EKF convergence latency.** The wind estimate is still about 1 m/s short when
+  the 6-second burn ends. A wind anemometer on the launch pad providing a prior
   estimate would eliminate this cold-start cost.
 - **No actuator saturation in the Riccati sweep.** The LQR is designed for a
   linear unconstrained system; clipping the gimbal to ±15° is a post-hoc

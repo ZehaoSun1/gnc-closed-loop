@@ -3,8 +3,8 @@ Phase 5 — Monte Carlo robustness analysis.
 
 MOTIVATION
 ──────────
-Phase 4 showed the closed-loop system improved miss distance from 34 m to
-23 m for ONE specific 5 m/s crosswind run.  That could be luck.  Monte Carlo
+Phase 4 showed the wind-learning filter cutting the closed-loop miss from 66 m
+to 23 m for ONE specific 5 m/s crosswind run.  That could be luck.  Monte Carlo
 proves the improvement is *statistically real*: run 300 independent draws from
 the disturbance distribution; if the closed-loop system wins on most draws,
 the improvement is structural, not coincidental.
@@ -56,7 +56,7 @@ from scipy.stats import gaussian_kde
 
 from src.dynamics import RocketParams, rk4_step
 from src.simulation import run_simulation, make_open_loop_controls
-from src.optimizer import TrajProblem, optimize, make_initial_guess
+from src.optimizer import TrajProblem, load_or_optimize, make_initial_guess
 from src.estimator import EKF, SensorParams, generate_measurements
 from src.controller import LQRController
 
@@ -99,7 +99,7 @@ prob = TrajProblem(
     target_x=X_TARGET, w_fuel=0.1, w_miss=1e-3, G_max=10.0, wind_x=0.0,
 )
 u0 = make_initial_guess(prob, initial_gimbal_deg=2.5)
-opt_res = optimize(prob, u0=u0, verbose=False)
+opt_res = load_or_optimize(prob, u0, "nowind")
 opt_ctrl_fine = np.repeat(opt_res['controls'], prob.n_per_node, axis=0)
 print(f"    No-wind plan: x_land = {opt_res['x_landing']:.1f} m (no wind), "
       f"fuel = {opt_res['fuel_used']*1e3:.0f} g")

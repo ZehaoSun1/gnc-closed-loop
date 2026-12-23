@@ -61,6 +61,7 @@ CONSTRAINTS
   produces no internal stress.
 """
 
+import os
 import numpy as np
 from scipy.optimize import minimize
 from dataclasses import dataclass
@@ -320,3 +321,42 @@ def optimize(problem: TrajProblem,
         'max_g':      max_g,
         'problem':    problem,
     }
+
+
+# ── Saved plans ───────────────────────────────────────────────────────────────
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+
+
+def load_plan(problem: TrajProblem, path: str) -> dict:
+    """Read a saved plan (thrust, gimbal per control node) and fly it once."""
+    controls = np.loadtxt(path, delimiter=",", skiprows=1)
+    assert controls.shape == (problem.n_nodes, 2)
+    traj = _run(controls.ravel(), problem)
+    return {
+        'controls':   controls,
+        'trajectory': traj,
+        'x_landing':  float(traj['x'][-1]),
+        'fuel_used':  float(problem.params.mass_initial - traj['mass'][-1]),
+        'problem':    problem,
+    }
+
+
+def load_or_optimize(problem: TrajProblem, u0: np.ndarray, name: str) -> dict:
+    """
+    Return the saved plan data/plan_<name>.csv, flown through the simulator.
+
+    Many different burns land near 200 m at almost the same cost, so SLSQP can
+    stop at a different plan on a different computer or library version, or from
+    a different starting guess. Every later number depends on which plan it
+    stopped at. Saving the plan makes Phases 3 to 6 repeatable. Set
+    REOPTIMIZE=1 to solve again and overwrite it.
+    """
+    path = os.path.join(DATA_DIR, f"plan_{name}.csv")
+    if os.environ.get("REOPTIMIZE") != "1" and os.path.exists(path):
+        return load_plan(problem, path)
+    res = optimize(problem, u0=u0, verbose=False)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    np.savetxt(path, res['controls'], delimiter=",", fmt="%.17g",
+               header="thrust_N,gimbal_rad", comments="")
+    return res

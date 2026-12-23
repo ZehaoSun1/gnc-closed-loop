@@ -66,3 +66,10 @@ def run(mode):
 print()
 for m in ["wind-blind EKF", "wind-learning EKF", "true state"]:
     run(m)
+
+# The same plan with no steering, and how hard the controller reacts to a speed error.
+free = g["run_simulation"](params, g["opt_ctrl_wind_fine"], dt=dt, wind_x=WIND_X)
+print(f"{'plan, no steering':18s} miss {free['x'][-1] - X_TARGET:+6.1f} m")
+for sec in (1.0, 5.0, 5.95):
+    gain = np.degrees(abs(controller._K[int(round(sec / dt)), 1, 2]))
+    print(f"controller response at t = {sec:.2f} s: {gain:.1f} deg of gimbal per 1 m/s of speed error")
